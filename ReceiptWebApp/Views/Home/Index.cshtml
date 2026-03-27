@@ -1,0 +1,202 @@
+﻿@using ReceiptWebApp.Models
+@using ReceiptWebApp.Configuration
+@{
+    ViewData["Title"] = "Home Page";
+    var receipts = ViewBag.Receipts as List<ReceiptDto> ?? new List<ReceiptDto>();
+    var currentExtractor = (ExtractorType)ViewBag.CurrentExtractor;
+}
+
+<div class="text-center">
+    <h1 class="display-4">Receipt Analyzer</h1>
+</div>
+
+@if (TempData["Success"] != null)
+{
+    <div class="alert alert-success alert-dismissible fade show mt-3" role="alert">
+        @TempData["Success"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger alert-dismissible fade show mt-3" role="alert">
+        @TempData["Error"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <div class="row justify-content-center mt-4">
+        <div class="col-md-8 col-lg-6">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-3 text-muted">
+                        <i class="bi bi-gear"></i> OCR Extractor Settings
+                    </h6>
+                    <form method="post" asp-controller="Home" asp-action="SwitchExtractor">
+                        @Html.AntiForgeryToken()
+                        <div class="d-flex align-items-center">
+                            <label class="form-label me-3 mb-0">Active Extractor:</label>
+                            <select name="extractorType" class="form-select form-select-sm w-auto me-2">
+                                <option value="OpenAI" selected="@(currentExtractor == ExtractorType.OpenAI)">OpenAI (GPT-4o)</option>
+                                <option value="DocumentIntelligence" selected="@(currentExtractor == ExtractorType.DocumentIntelligence)">Azure Document Intelligence</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-primary">
+                                <i class="bi bi-arrow-repeat"></i> Switch
+                            </button>
+                        </div>
+                        <small class="text-muted d-block mt-2">
+                            Current: <strong>@(currentExtractor == ExtractorType.OpenAI ? "OpenAI" : "Azure Document Intelligence")</strong>
+                        </small>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="row justify-content-center mt-4">
+    <div class="col-md-8 col-lg-6">
+        <div class="card shadow">
+            <div class="card-body">
+                <h5 class="card-title">Upload Receipt</h5>
+                
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <p class="card-text">
+                        <small class="text-muted">Logged in as: <strong>@(User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity.Name ?? "User")</strong></small>
+                    </p>
+                    
+                    <form method="post" asp-controller="Home" asp-action="UploadReceipt" enctype="multipart/form-data" id="uploadForm">
+                        @Html.AntiForgeryToken()
+                        
+                        <div class="mb-3">
+                            <label for="file" class="form-label">Choose a receipt file or take a photo</label>
+                            <input type="file" class="form-control" id="file" name="file" required 
+                                   accept="image/*,.pdf" 
+                                   capture="environment">
+                            <div class="form-text">
+                                <i class="bi bi-camera"></i> Tap to take a photo or select from gallery
+                                <br><small>Supported: Images (JPG, PNG) and PDF (max 10MB)</small>
+                            </div>
+                        </div>
+                        
+                        <div id="filePreview" class="mb-3 d-none">
+                            <label class="form-label">Preview:</label>
+                            <img id="previewImage" src="" alt="Preview" class="img-fluid rounded border" style="max-height: 300px;">
+                            <div id="fileInfo" class="mt-2 small text-muted"></div>
+                        </div>
+                        
+                        <button type="submit" class="btn btn-primary w-100" id="submitBtn">
+                            <i class="bi bi-upload"></i> Upload Receipt
+                        </button>
+                        
+                        <div class="spinner-border spinner-border-sm d-none ms-2" role="status" id="uploadSpinner">
+                            <span class="visually-hidden">Uploading...</span>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <div class="alert alert-info" role="alert">
+                        Please <a asp-page="/Account/Login" class="alert-link">login</a> to upload receipts.
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (User.Identity?.IsAuthenticated == true && receipts.Any())
+{
+    <div class="row mt-5">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3>Recent Receipts</h3>
+                <a asp-controller="Receipts" asp-action="Index" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-list"></i> View All
+                </a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Store</th>
+                            <th>Products</th>
+                            <th>Amount</th>
+                            <th>Transaction Date</th>
+                            <th>Uploaded</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var receipt in receipts)
+                        {
+                            <tr>
+                                <td>@receipt.StoreName</td>
+                                <td><span class="badge bg-secondary">@receipt.ProductCount</span></td>
+                                <td><strong>@receipt.FormattedSum</strong></td>
+                                <td>@receipt.FormattedTransactionDate</td>
+                                <td><small class="text-muted">@receipt.FormattedUploadDate</small></td>
+                                <td>
+                                    <a asp-controller="Receipts" asp-action="Edit" asp-route-id="@receipt.Id" 
+                                       class="btn btn-sm btn-warning" 
+                                       title="Edit receipt">
+                                        <i class="bi bi-pencil"></i> Edit
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        document.getElementById('file')?.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            const preview = document.getElementById('filePreview');
+            const previewImage = document.getElementById('previewImage');
+            const fileInfo = document.getElementById('fileInfo');
+            
+            if (file) {
+                // Validate file size (10MB max)
+                const maxSize = 10 * 1024 * 1024; // 10MB
+                if (file.size > maxSize) {
+                    alert('File is too large. Maximum size is 10MB.');
+                    e.target.value = '';
+                    preview.classList.add('d-none');
+                    return;
+                }
+                
+                // Display file info
+                const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+                fileInfo.textContent = `File: ${file.name} (${sizeMB} MB)`;
+                
+                // Show preview for images
+                if (file.type.startsWith('image/')) {
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        previewImage.src = e.target.result;
+                        preview.classList.remove('d-none');
+                    };
+                    reader.readAsDataURL(file);
+                } else {
+                    preview.classList.add('d-none');
+                }
+            }
+        });
+        
+        document.getElementById('uploadForm')?.addEventListener('submit', function() {
+            const submitBtn = document.getElementById('submitBtn');
+            const spinner = document.getElementById('uploadSpinner');
+            submitBtn.disabled = true;
+            spinner.classList.remove('d-none');
+        });
+    </script>
+}

@@ -1,0 +1,255 @@
+@model ReceiptWebApp.Models.CategoryReportDto
+@{
+    ViewData["Title"] = "Category Report";
+    var defaultPeriodDays = ViewBag.DefaultPeriodDays ?? 30;
+}
+
+<div class="container mt-4">
+    <div class="row mb-4">
+        <div class="col-12">
+            <h1 class="display-5">
+                <i class="bi bi-pie-chart-fill"></i> Spending Report by Category
+            </h1>
+            <p class="text-muted">Analysis of your receipts grouped by product categories</p>
+        </div>
+    </div>
+
+    <!-- Date Range Filter -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h5 class="card-title"><i class="bi bi-calendar-range"></i> Select Date Range</h5>
+                    <form method="get" asp-controller="Reports" asp-action="Category" class="row g-3" id="dateRangeForm">
+                        <div class="col-md-4">
+                            <label for="startDate" class="form-label">Start Date</label>
+                            <input type="date" class="form-control" id="startDate" name="startDate" 
+                                   value="@Model.StartDate.ToString("yyyy-MM-dd")" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="endDate" class="form-label">End Date</label>
+                            <input type="date" class="form-control" id="endDate" name="endDate" 
+                                   value="@Model.EndDate.ToString("yyyy-MM-dd")" required>
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary me-2">
+                                <i class="bi bi-search"></i> Generate Report
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="resetBtn">
+                                <i class="bi bi-arrow-counterclockwise"></i> Last @defaultPeriodDays Days
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (Model.TotalReceipts == 0)
+    {
+        <div class="alert alert-info" role="alert">
+            <i class="bi bi-info-circle"></i> No receipts found for the selected period. Upload some receipts or adjust the date range.
+        </div>
+        <a asp-controller="Home" asp-action="Index" class="btn btn-primary">
+            <i class="bi bi-upload"></i> Upload Receipts
+        </a>
+    }
+    else
+    {
+        <!-- Summary Cards -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card text-center shadow-sm">
+                    <div class="card-body">
+                        <h6 class="card-subtitle mb-2 text-muted">Total Spending</h6>
+                        <h3 class="card-title text-primary">@(Model.TotalAmount.ToString("F2"))</h3>
+                        <small class="text-muted">@Model.StartDate.ToString("MMM dd") - @Model.EndDate.ToString("MMM dd, yyyy")</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center shadow-sm">
+                    <div class="card-body">
+                        <h6 class="card-subtitle mb-2 text-muted">Total Receipts</h6>
+                        <h3 class="card-title text-success">@Model.TotalReceipts</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center shadow-sm">
+                    <div class="card-body">
+                        <h6 class="card-subtitle mb-2 text-muted">Categories</h6>
+                        <h3 class="card-title text-info">@Model.CategorySummaries.Count</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center shadow-sm">
+                    <div class="card-body">
+                        <h6 class="card-subtitle mb-2 text-muted">Avg per Receipt</h6>
+                        <h3 class="card-title text-warning">
+                            @if (Model.TotalReceipts > 0)
+                            {
+                                <text>@((Model.TotalAmount / Model.TotalReceipts).ToString("F2"))</text>
+                            }
+                            else
+                            {
+                                <text>0.00</text>
+                            }
+                        </h3>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Category Breakdown -->
+        <div class="row">
+            <div class="col-12">
+                <div class="card shadow">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0">
+                            <i class="bi bi-list-ul"></i> Category Breakdown
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Category</th>
+                                        <th class="text-end">Total Amount</th>
+                                        <th class="text-center">Receipts</th>
+                                        <th class="text-end">Percentage</th>
+                                        <th style="width: 40%;">Distribution</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var category in Model.CategorySummaries)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong>@category.Category</strong>
+                                                <button class="btn btn-sm btn-outline-primary ms-2" 
+                                                        type="button" 
+                                                        data-bs-toggle="collapse" 
+                                                        data-bs-target="#details-@(category.Category.Replace(" ", "-").Replace("&", "").Replace(",", ""))" 
+                                                        aria-expanded="false">
+                                                    <i class="bi bi-chevron-down"></i> Details
+                                                </button>
+                                            </td>
+                                            <td class="text-end">
+                                                <strong class="text-success">@(category.TotalAmount.ToString("F2"))</strong>
+                                            </td>
+                                            <td class="text-center">
+                                                <span class="badge bg-secondary">@category.ReceiptCount</span>
+                                            </td>
+                                            <td class="text-end">
+                                                @(category.Percentage.ToString("F1"))%
+                                            </td>
+                                            <td>
+                                                <div class="progress" style="height: 25px;">
+                                                    <div class="progress-bar bg-success" 
+                                                         role="progressbar" 
+                                                         style="width: @(category.Percentage)%"
+                                                         aria-valuenow="@category.Percentage" 
+                                                         aria-valuemin="0" 
+                                                         aria-valuemax="100">
+                                                        @if (category.Percentage > 10)
+                                                        {
+                                                            <span>@(category.Percentage.ToString("F1"))%</span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        <!-- Expandable product details -->
+                                        <tr class="collapse" id="details-@(category.Category.Replace(" ", "-").Replace("&", "").Replace(",", ""))">
+                                            <td colspan="5">
+                                                <div class="p-3 bg-light">
+                                                    <h6><i class="bi bi-cart"></i> Products in @category.Category</h6>
+                                                    <table class="table table-sm table-striped">
+                                                        <thead>
+                                                            <tr>
+                                                                <th>Product Name</th>
+                                                                <th class="text-center">Quantity</th>
+                                                                <th class="text-end">Price</th>
+                                                                <th class="text-end">Total</th>
+                                                                <th>Store</th>
+                                                                <th>Date</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            @foreach (var product in category.Products.OrderByDescending(p => p.TotalPrice))
+                                                            {
+                                                                <tr>
+                                                                    <td><strong>@product.ProductName</strong></td>
+                                                                    <td class="text-center">@product.Quantity</td>
+                                                                    <td class="text-end">@(product.Price.ToString("F2"))</td>
+                                                                    <td class="text-end"><strong class="text-success">@(product.TotalPrice.ToString("F2"))</strong></td>
+                                                                    <td><small class="text-muted">@product.StoreName</small></td>
+                                                                    <td><small class="text-muted">@product.TransactionDate.ToString("MMM dd, yyyy")</small></td>
+                                                                </tr>
+                                                            }
+                                                        </tbody>
+                                                        <tfoot class="table-light">
+                                                            <tr>
+                                                                <th colspan="3">Category Total</th>
+                                                                <th class="text-end">@(category.TotalAmount.ToString("F2"))</th>
+                                                                <th colspan="2"></th>
+                                                            </tr>
+                                                        </tfoot>
+                                                    </table>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot class="table-light">
+                                    <tr>
+                                        <th>TOTAL</th>
+                                        <th class="text-end">@(Model.TotalAmount.ToString("F2"))</th>
+                                        <th class="text-center">@Model.TotalReceipts</th>
+                                        <th class="text-end">100%</th>
+                                        <th></th>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Back Button -->
+        <div class="row mt-4">
+            <div class="col-12">
+                <a asp-controller="Home" asp-action="Index" class="btn btn-secondary">
+                    <i class="bi bi-arrow-left"></i> Back to Home
+                </a>
+            </div>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        // Reset to configured default period
+        document.getElementById('resetBtn')?.addEventListener('click', function(e) {
+            e.preventDefault(); // Prevent any default behavior
+            
+            const defaultPeriodDays = @defaultPeriodDays;
+            const endDate = new Date();
+            const startDate = new Date();
+            startDate.setDate(startDate.getDate() - defaultPeriodDays);
+            
+            document.getElementById('startDate').value = startDate.toISOString().split('T')[0];
+            document.getElementById('endDate').value = endDate.toISOString().split('T')[0];
+            
+            // Submit the specific form by ID
+            document.getElementById('dateRangeForm').submit();
+        });
+        
+        // Set max date for end date to today
+        document.getElementById('endDate').max = new Date().toISOString().split('T')[0];
+    </script>
+}

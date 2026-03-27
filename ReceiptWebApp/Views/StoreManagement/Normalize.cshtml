@@ -1,0 +1,96 @@
+﻿@model Dictionary<string, string>
+@{
+    ViewData["Title"] = "Normalize Store Names";
+}
+
+<div class="container mt-4">
+    <h2 class="mb-4">
+        <i class="bi bi-shop"></i> Normalize Chain Store Names
+    </h2>
+
+    <div class="alert alert-info">
+        <i class="bi bi-info-circle"></i>
+        <strong>About Store Normalization:</strong> This tool helps you standardize store names across your receipts. 
+        For example, "Walmart #1234" and "Walmart Supercenter" can both be normalized to "Walmart".
+    </div>
+
+    <form method="post" asp-controller="StoreManagement" asp-action="ApplyNormalization">
+        @Html.AntiForgeryToken()
+        
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Proposed Normalizations</h5>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Original Store Name</th>
+                                <th>→</th>
+                                <th>Normalized Name</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var mapping in Model)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@mapping.Key</strong>
+                                        <input type="hidden" name="mappings[@mapping.Key]" value="@mapping.Value" />
+                                    </td>
+                                    <td class="text-center">
+                                        <i class="bi bi-arrow-right"></i>
+                                    </td>
+                                    <td>
+                                        <input type="text" 
+                                               class="form-control" 
+                                               name="mappings[@mapping.Key]" 
+                                               value="@mapping.Value" 
+                                               required />
+                                    </td>
+                                    <td>
+                                        <button type="button" 
+                                                class="btn btn-sm btn-outline-danger" 
+                                                onclick="removeMapping(this)">
+                                            <i class="bi bi-x-circle"></i> Skip
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (!Model.Any())
+                {
+                    <div class="alert alert-info">
+                        <i class="bi bi-info-circle"></i> No chain stores found to normalize.
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-between mt-4">
+            <a asp-controller="Receipts" asp-action="Index" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> Back to Receipts
+            </a>
+            @if (Model.Any())
+            {
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-check-circle"></i> Apply Normalizations
+                </button>
+            }
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <script>
+        function removeMapping(button) {
+            const row = button.closest('tr');
+            row.remove();
+        }
+    </script>
+}

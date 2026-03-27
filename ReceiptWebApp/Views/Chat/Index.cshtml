@@ -1,0 +1,391 @@
+@model ReceiptWebApp.Models.ChatViewModel
+@{
+    ViewData["Title"] = "Chat Assistant";
+}
+
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-12">
+            <h2 class="mb-4">
+                <i class="bi bi-chat-dots-fill"></i> Financial Assistant Chat
+            </h2>
+            
+            <div class="alert alert-info">
+                <i class="bi bi-info-circle"></i>
+                <strong>Ask me anything about your spending!</strong> 
+                I have access to your receipts from the last <strong>@Model.ContextMonths months</strong> and can help you understand your spending patterns, costs by category, and provide financial insights.
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-10 col-xl-8 mx-auto">
+            <div class="card shadow">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">
+                        <i class="bi bi-robot"></i> Chat
+                    </h5>
+                </div>
+                <div class="card-body" style="height: 500px; overflow-y: auto;" id="chatMessages">
+                    <div class="text-center text-muted py-5">
+                        <i class="bi bi-chat-left-text display-4"></i>
+                        <p class="mt-3">Start a conversation by typing a message below!</p>
+                        <p class="small">Example: "What are my top spending categories?" or "How much did I spend at Walmart?"</p>
+                    </div>
+                </div>
+                <div class="card-footer">
+                    <form id="chatForm" class="d-flex gap-2">
+                        @Html.AntiForgeryToken()
+                        <input type="text" 
+                               id="messageInput" 
+                               class="form-control" 
+                               placeholder="Ask about your spending..." 
+                               autocomplete="off"
+                               required>
+                        <button type="submit" class="btn btn-primary" id="sendButton">
+                            <i class="bi bi-send-fill"></i> Send
+                        </button>
+                    </form>
+                    <div class="mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearChat()">
+                            <i class="bi bi-trash"></i> Clear Chat
+                        </button>
+                        <span id="statusIndicator" class="ms-2 small text-muted"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const conversationHistory = [];
+        const chatMessagesContainer = document.getElementById('chatMessages');
+        const messageInput = document.getElementById('messageInput');
+        const sendButton = document.getElementById('sendButton');
+        const chatForm = document.getElementById('chatForm');
+        const statusIndicator = document.getElementById('statusIndicator');
+        
+        let pendingUserMessageDiv = null;
+        let currentUserMessage = null;
+        let retryCount = 0;
+        const MAX_RETRIES = 1;
+
+        chatForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            const message = messageInput.value.trim();
+            if (!message) return;
+            
+            // Clear input immediately
+            messageInput.value = '';
+            
+            // Send message directly (not via dispatch)
+            sendMessage(message);
+        });
+
+        async function sendMessage(message, isRetry = false) {
+            if (!message) return;
+
+            // Store current message for potential retry
+            if (!isRetry) {
+                currentUserMessage = message;
+                retryCount = 0;
+            }
+
+            // Disable input while processing
+            messageInput.disabled = true;
+            sendButton.disabled = true;
+            setStatus('Sending...', 'text-primary');
+
+            // Add or keep user message in UI
+            if (!isRetry && !pendingUserMessageDiv) {
+                pendingUserMessageDiv = addMessageToUI(message, true);
+            }
+
+            try {
+                console.log(`[Chat] Sending message (attempt ${retryCount + 1}):`, message);
+                
+                // Get fresh antiforgery token
+                const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+                
+                // Send request to server with timeout
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => {
+                    console.log('[Chat] Request timed out');
+                    controller.abort();
+                }, 60000);
+
+                const fetchOptions = {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'RequestVerificationToken': token
+                    },
+                    body: JSON.stringify({
+                        message: message,
+                        conversationHistory: conversationHistory
+                    }),
+                    signal: controller.signal
+                };
+
+                const response = await fetch('@Url.Action("SendMessage", "Chat")', fetchOptions);
+
+                clearTimeout(timeoutId);
+
+                console.log('[Chat] Response status:', response.status, response.statusText);
+
+                if (!response.ok) {
+                    const errorText = await response.text().catch(() => 'Unable to read error');
+                    console.error('[Chat] Server error:', response.status, errorText);
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const contentType = response.headers.get('content-type');
+                if (!contentType || !contentType.includes('application/json')) {
+                    const responseText = await response.text();
+                    console.error('[Chat] Non-JSON response:', responseText.substring(0, 500));
+                    throw new Error('Server returned non-JSON response');
+                }
+
+                const data = await response.json();
+                console.log('[Chat] Parsed response:', data);
+
+                if (data.success) {
+                    // SUCCESS: Add both messages to history
+                    conversationHistory.push({
+                        content: message,
+                        isUser: true,
+                        timestamp: new Date().toISOString()
+                    });
+
+                    conversationHistory.push({
+                        content: data.message,
+                        isUser: false,
+                        timestamp: data.timestamp || new Date().toISOString()
+                    });
+
+                    // Add assistant response to UI
+                    addMessageToUI(data.message, false);
+
+                    // Clear pending state completely
+                    pendingUserMessageDiv = null;
+                    currentUserMessage = null;
+                    retryCount = 0;
+                    setStatus('', '');
+                    
+                    console.log('[Chat] Message sent successfully');
+                } else {
+                    throw new Error(data.message || 'Server returned unsuccessful response');
+                }
+            } catch (error) {
+                console.error('[Chat] Error caught:', error);
+                
+                let errorMsg = '';
+                
+                if (error.name === 'AbortError') {
+                    errorMsg = 'Request timed out';
+                } else if (!navigator.onLine) {
+                    errorMsg = 'No internet connection';
+                } else if (error.message) {
+                    errorMsg = error.message;
+                } else {
+                    errorMsg = 'Unknown error';
+                }
+
+                // Retry logic
+                if (retryCount < MAX_RETRIES) {
+                    retryCount++;
+                    console.log(`[Chat] Retrying (${retryCount}/${MAX_RETRIES})...`);
+                    setStatus(`${errorMsg}. Retrying ${retryCount}/${MAX_RETRIES}...`, 'text-warning');
+                    
+                    // Wait and retry
+                    setTimeout(() => sendMessage(currentUserMessage, true), 2000);
+                    return;
+                } else {
+                    // All retries failed
+                    console.error('[Chat] All retries failed:', errorMsg);
+                    setStatus('', '');
+                    showErrorAlert(`Failed to send message: ${errorMsg}`);
+                    
+                    // Remove the pending user message
+                    if (pendingUserMessageDiv) {
+                        pendingUserMessageDiv.remove();
+                        pendingUserMessageDiv = null;
+                    }
+                    
+                    currentUserMessage = null;
+                    retryCount = 0;
+                }
+            } finally {
+                // Re-enable input only if not retrying
+                if (retryCount === 0 || retryCount >= MAX_RETRIES) {
+                    messageInput.disabled = false;
+                    sendButton.disabled = false;
+                    messageInput.focus();
+                }
+            }
+        }
+
+        function addMessageToUI(message, isUser) {
+            // Clear welcome message if this is the first message
+            const welcomeMessage = chatMessagesContainer.querySelector('.text-center');
+            if (welcomeMessage) {
+                welcomeMessage.remove();
+            }
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `d-flex mb-3 ${isUser ? 'justify-content-end' : 'justify-content-start'}`;
+            messageDiv.dataset.messageType = isUser ? 'user' : 'assistant';
+
+            const timestamp = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+            messageDiv.innerHTML = `
+                <div class="message-bubble ${isUser ? 'user-message' : 'assistant-message'}" style="max-width: 70%;">
+                    <div class="d-flex align-items-center mb-1">
+                        <i class="bi bi-${isUser ? 'person-fill' : 'robot'} me-2"></i>
+                        <strong>${isUser ? 'You' : 'Assistant'}</strong>
+                        <small class="ms-auto text-muted">${timestamp}</small>
+                    </div>
+                    <div class="message-content">${escapeHtml(message)}</div>
+                </div>
+            `;
+
+            chatMessagesContainer.appendChild(messageDiv);
+            chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+            
+            return messageDiv;
+        }
+
+        function showErrorAlert(message) {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = 'alert alert-danger alert-dismissible fade show mb-3 mx-3';
+            alertDiv.innerHTML = `
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>${escapeHtml(message)}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            
+            chatMessagesContainer.appendChild(alertDiv);
+            chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+            
+            // Auto-dismiss after 8 seconds
+            setTimeout(() => {
+                if (alertDiv.parentElement) {
+                    alertDiv.classList.remove('show');
+                    setTimeout(() => alertDiv.remove(), 150);
+                }
+            }, 8000);
+        }
+
+        function setStatus(text, className) {
+            statusIndicator.textContent = text;
+            statusIndicator.className = `ms-2 small ${className}`;
+        }
+
+        function clearChat() {
+            if (confirm('Are you sure you want to clear the chat history?')) {
+                conversationHistory.length = 0;
+                currentUserMessage = null;
+                pendingUserMessageDiv = null;
+                retryCount = 0;
+                setStatus('', '');
+                chatMessagesContainer.innerHTML = `
+                    <div class="text-center text-muted py-5">
+                        <i class="bi bi-chat-left-text display-4"></i>
+                        <p class="mt-3">Start a conversation by typing a message below!</p>
+                        <p class="small">Example: "What are my top spending categories?" or "How much did I spend at Walmart?"</p>
+                    </div>
+                `;
+                console.log('[Chat] Chat cleared');
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Allow Enter to send - call sendMessage directly instead of dispatching event
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                
+                const message = messageInput.value.trim();
+                if (message) {
+                    messageInput.value = '';
+                    sendMessage(message);
+                }
+            }
+        });
+
+        // Monitor connection status
+        window.addEventListener('online', () => {
+            setStatus('Back online', 'text-success');
+            console.log('[Chat] Connection: online');
+            setTimeout(() => setStatus('', ''), 3000);
+        });
+
+        window.addEventListener('offline', () => {
+            setStatus('No internet connection', 'text-danger');
+            console.error('[Chat] Connection: offline');
+        });
+
+        console.log('[Chat] Chat initialized');
+    </script>
+
+    <style>
+        .message-bubble {
+            border-radius: 12px;
+            padding: 12px 16px;
+            word-wrap: break-word;
+        }
+
+        .user-message {
+            background-color: #0d6efd;
+            color: white;
+        }
+
+        .assistant-message {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+        }
+
+        .message-content {
+            white-space: pre-wrap;
+            line-height: 1.5;
+        }
+
+        #chatMessages {
+            scroll-behavior: smooth;
+        }
+
+        #chatMessages::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        #chatMessages::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        #chatMessages::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 4px;
+        }
+
+        #chatMessages::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+
+        @@keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .d-flex.mb-3 {
+            animation: fadeIn 0.3s ease-out;
+        }
+    </style>
+}

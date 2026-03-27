@@ -1,0 +1,24 @@
+@page
+@model ReceiptWebApp.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = "Login";
+}
+
+<h1>@ViewData["Title"]</h1>
+
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger" role="alert">
+        Login failed: @Model.Error
+    </div>
+}
+
+<div class="row">
+    <div class="col-md-6 offset-md-3">
+        <form method="post" asp-page-handler="GoogleLogin" asp-route-returnUrl="@Model.ReturnUrl">
+            <button type="submit" class="btn btn-danger btn-lg w-100">
+                <i class="bi bi-google"></i> Sign in with Google
+            </button>
+        </form>
+    </div>
+</div>
